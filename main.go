@@ -2,44 +2,42 @@ package main
 
 import (
 	"context"
-	"distributedwebsocket/handler"
-	"golang.org/x/sys/unix"
+	"distributedwebsocket/app"
 	"log"
-	"net"
-	"net/http"
+	"log/slog"
+	"os/signal"
+	"sync"
 	"syscall"
+	"time"
 )
 
+const shutdownPeriod = 15 * time.Second
+
 func main() {
-	ln := listenerConfig()
+	sigCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
 
-	http.HandleFunc("/", handler.HandleDefaultPage)
-	http.Handle("/{filename}", http.FileServer(http.Dir("./www")))
-	http.Handle("/heroes/{filename}", http.FileServer(http.Dir("./www")))
-	http.HandleFunc("/ws", handler.HandleWs)
-	http.HandleFunc("POST /distributed/messages", handler.HandleInstanceMessage)
-	http.HandleFunc("GET /distributed/users", handler.HandleInstanceConnectedUsers)
+	wg := &sync.WaitGroup{}
 
-	log.Fatal(http.Serve(ln, nil))
-}
-
-func listenerConfig() net.Listener {
-	lc := net.ListenConfig{
-		Control: func(network, address string, conn syscall.RawConn) error {
-			var operr error
-			if err := conn.Control(func(fd uintptr) {
-				operr = syscall.SetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_REUSEPORT, 1)
-			}); err != nil {
-				return err
-			}
-			return operr
-		},
-	}
-
-	ln, err := lc.Listen(context.Background(), "tcp", "0.0.0.0:8080")
+	ctx, gracefulShutdown := context.WithCancel(context.WithValue(context.Background(), "wg", wg))
+	srv, err := app.Init(ctx)
 	if err != nil {
-		panic(err)
+		log.Fatal(err)
 	}
 
-	return ln
+	<-sigCtx.Done()
+	stop() // in case is Ctrl+c
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownPeriod)
+	defer cancel()
+
+	err = srv.Shutdown(shutdownCtx)
+	gracefulShutdown()
+	wg.Wait()
+	if err != nil {
+		slog.Error("Failed to gracefully shutdown server", "error", err)
+		return
+	}
+
+	slog.Info("Server shutdown gracefully")
 }

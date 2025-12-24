@@ -11,7 +11,6 @@ function appendMessage(userMessage, outside) {
     const message_template = `<div class="chat chat-${outside ? 'start' : 'end'} m-2">
                         <div class="chat-header">
                             <div>${user.name}</div>
-                            <div class="text-xs uppercase font-semibold opacity-60">${user.instance}</div>
                         </div>
                         <div class="chat-image avatar">
                             <div class="w-10 rounded-full">
@@ -34,17 +33,21 @@ function appendConnectedUser(user) {
     const message_template = `<li id="user_${user.id}" class="list-row">
                         <div><img class="size-10 rounded-box object-cover"
                                   src="${user.image}" alt=""/></div>
-                        <div>
+                        <div class="flex items-center">
                             <div>${user.name}</div>
-                            <div class="text-xs uppercase font-semibold opacity-60">${user.instance}</div>
                         </div>
                     </li>`;
     let temp = document.createElement('template');
     temp.innerHTML = message_template;
 
-    const messages = document.getElementById("connectedUsers");
-    messages.appendChild(temp.content.firstChild);
-    messages.scrollTo(0, messages.scrollHeight);
+    const connectedUsers = document.getElementById("connectedUsers");
+    connectedUsers.appendChild(temp.content.firstChild);
+    connectedUsers.scrollTo(0, connectedUsers.scrollHeight);
+}
+
+function clearConnectedUsers() {
+    const connectedUsers = document.getElementById("connectedUsers");
+    connectedUsers.replaceChildren();
 }
 
 function removeConnectedUser(user) {
@@ -52,18 +55,85 @@ function removeConnectedUser(user) {
 }
 
 // -----------------------------------------------------------------------------------------
+class SocketManager {
+    constructor() {
+        this.instance = null;
+        this.reconnectAttempts = 0;
+        this.maxReconnectDelay = 30000; // Max 30 seconds
 
-let socket = new WebSocket('ws://localhost:8080/ws');
+        this.connect();
+    }
 
-socket.onopen = function (event) {
-    console.log('Connection established!');
-};
+    connect() {
+        this.instance = new WebSocket('/ws');
 
-socket.onmessage = function (event) {
-    handleWsMessage(event.data);
-    // var messages = document.getElementById('messages');
-    // messages.innerHTML += '<p>' + event.data + '</p>';
-};
+        this.instance.onopen = () => {
+            console.log('Connection established!');
+            clearConnectedUsers();
+            this.reconnectAttempts = 0;
+        };
+
+        this.instance.onclose = (event) => {
+            if (event.wasClean) {
+                console.log('Connection closed!');
+            } else {
+                console.log('Connection closed unexpectedly, reconnecting...');
+                this.reconnect();
+            }
+
+        };
+
+        this.instance.onmessage = (event) => {
+            handleWsMessage(event.data);
+        }
+
+        this.instance.onerror = (err) => {
+            console.error("Socket encountered error: ", err.message, "Closing socket");
+            this.instance.close();
+        };
+    }
+
+    reconnect() {
+        this.reconnectAttempts++;
+
+        // Calculate delay: 2^attempts * 1000ms (1s, 2s, 4s, 8s...)
+        const delay = Math.min(Math.pow(2, this.reconnectAttempts) * 1000, this.maxReconnectDelay);
+
+        console.log(`Attempting reconnect in ${delay / 1000} seconds...`);
+
+        setTimeout(() => {
+            this.connect();
+        }, delay);
+    }
+
+    send(data) {
+        if (this.instance.readyState === WebSocket.OPEN) {
+            this.instance.send(data);
+        } else {
+            console.warn("Socket is not open. Message not sent.");
+        }
+    }
+}
+
+let socket = new SocketManager();
+
+// socket.onopen = function (event) {
+//     console.log('Connection established!');
+// };
+//
+// socket.onmessage = function (event) {
+//     handleWsMessage(event.data);
+//     // var messages = document.getElementById('messages');
+//     // messages.innerHTML += '<p>' + event.data + '</p>';
+// };
+//
+// socket.onclose = function (event) {
+//     if (event.wasClean) {
+//         console.log('Connection closed!');
+//     } else {
+//         console.log('Connection closed unexpectedly!');
+//     }
+// }
 
 let currentUser = null;
 
