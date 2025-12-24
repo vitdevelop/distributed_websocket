@@ -94,21 +94,17 @@ func init() {
 func ConnectAvailableUser(conn net.Conn) (User, error) {
 	var user User
 
-	result, err := redis.Client.Eval(context.Background(), checkAndSetScript, []string{}, scriptArgs...).Result()
+	// TODO: restore ignored variable
+	// result variable is renamed to _
+	_, err := redis.Client.Eval(context.Background(), checkAndSetScript, []string{}, scriptArgs...).Result()
 	if err != nil {
 		return User{}, err
 	}
 
-	if result != nil {
-		reservedName := result.(string)
-		user.Name = reservedName
-		user.Image = userImages[reservedName]
-	} else {
-		user = User{
-			Name:  "Mystique",
-			Image: "/heroes/mystique.jpg",
-		}
-	}
+	// TODO: get user data using reserved name, otherwise use default
+	// result has string type if successful, otherwise nil
+	// default user name: "Mystique"
+	// default user image: "/heroes/mystique.jpg"
 
 	userId, err := redis.Client.Incr(context.Background(), "userSequence").Result()
 	if err != nil {

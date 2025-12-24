@@ -103,11 +103,9 @@ func handleRedisMessages(ctx context.Context) {
 func HandleWsConnection(appCtx context.Context, conn net.Conn) {
 	wg := appCtx.Value("wg").(*sync.WaitGroup)
 
-	currentUser, err := user.ConnectAvailableUser(conn)
-	if err != nil {
-		slog.Error(err.Error())
-		return
-	}
+	// TODO: create user for connection
+	var currentUser user.User
+
 	connCtx, cancel := context.WithCancel(appCtx)
 
 	wg.Add(1)
@@ -116,33 +114,16 @@ func HandleWsConnection(appCtx context.Context, conn net.Conn) {
 	defer func() {
 		cancel()
 
-		user.ReturnAvailableUser(currentUser)
-		broadcastUserMessage(appCtx, InstanceMessage{
-			InstanceId: InstanceId(),
-			Message: WsMessage{
-				Command: Disconnect,
-				Data:    currentUser,
-			},
-		}, currentUser.Id)
+		// TODO: return user to pool
+		// TODO: send to other users disconnection of current user
 		wg.Done()
 	}()
 
-	sendWsMessage(conn, WsMessage{
-		Command: CurrentUser,
-		Data:    currentUser,
-	})
+	// TODO: send to current user its generated data
 
-	sendWsMessage(conn, WsMessage{
-		Command: ConnectedUsers,
-		Data:    user.GetConnectedUsers(),
-	})
-	broadcastUserMessage(appCtx, InstanceMessage{
-		InstanceId: InstanceId(),
-		Message: WsMessage{
-			Command: ConnectedUsers,
-			Data:    []user.User{currentUser},
-		},
-	}, currentUser.Id)
+	// TODO: send to current user list of other active users
+
+	// TODO: send to other users availability of current user
 
 	for {
 		msg, op, err := wsutil.ReadClientData(conn)
@@ -158,14 +139,7 @@ func HandleWsConnection(appCtx context.Context, conn net.Conn) {
 				return
 			}
 
-			message.CurrentUser = currentUser
-			broadcastUserMessage(appCtx, InstanceMessage{
-				InstanceId: InstanceId(),
-				Message: WsMessage{
-					Command: Message,
-					Data:    message,
-				},
-			}, currentUser.Id)
+			// TODO: send to other users message
 		}
 	}
 
